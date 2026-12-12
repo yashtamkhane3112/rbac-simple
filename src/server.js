@@ -29,9 +29,9 @@ app.use(cookieParser());
 // In-memory user store (replace with DB in production)
 const users = [];
 const roles = [
-  { id: 1, name: 'admin', description: 'Administrator with full access' },
-  { id: 2, name: 'manager', description: 'Manager with view/edit access' },
-  { id: 3, name: 'member', description: 'Member with own-scoped access' }
+  { id: 1, name: 'admin', description: 'Administrator with full access', permissionIds: [1,2,3,4,5,6,7,8,9] },
+  { id: 2, name: 'manager', description: 'Manager with view/edit access', permissionIds: [4,5,6] },
+  { id: 3, name: 'member', description: 'Member with own-scoped access', permissionIds: [4,8] }
 ];
 const permissions = [
   { id: 1, key: 'user:manage', description: 'Manage users' },
@@ -51,7 +51,7 @@ function getEffectivePermissions(user) {
   const userRoles = roles.filter(r => user.roleIds.includes(r.id));
   const permSet = new Set();
   userRoles.forEach(role => {
-    role.permissionIds.forEach(pid => {
+    (role.permissionIds || []).forEach(pid => {
       const perm = permissions.find(p => p.id === pid);
       if (perm) permSet.add(perm.key);
     });
@@ -256,16 +256,15 @@ app.listen(PORT, () => {
   
   // Seed default admin user on startup (password: 'admin123')
   if (users.length === 0) {
-    bcrypt.hashSync('admin123', Number(process.env.BCRYPT_SALT_ROUNDS || 12)).then(hash => {
-      users.push({
-        id: 1,
-        email: 'admin@rbac-simple.local',
-        name: 'Admin User',
-        passwordHash: hash,
-        roleIds: [1] // admin role
-      });
-      console.log('🌱 Default admin user seeded (email: admin@rbac-simple.local, password: admin123)');
+    const hash = bcrypt.hashSync('admin123', Number(process.env.BCRYPT_SALT_ROUNDS || 12));
+    users.push({
+      id: 1,
+      email: 'admin@rbac-simple.local',
+      name: 'Admin User',
+      passwordHash: hash,
+      roleIds: [1] // admin role
     });
+    console.log('🌱 Default admin user seeded (email: admin@rbac-simple.local, password: admin123)');
   }
   
   server = app;
