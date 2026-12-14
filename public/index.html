@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>RBAC Dashboard</title>
+<style>
+  :root{--bg:#f5f5f5;--card:#fff;--border:#e0e0e0;--text:#212121;--muted:#757575;--pri:#1976d2;--pri-hover:#1565c0;--ok:#388e3c;--err:#d32f2f;--warn:#f57c00}
+  *{box-sizing:border-box;margin:0;padding:0}body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5;min-height:100vh}
+  .container{max-width:1000px;margin:0 auto;padding:24px 16px}
+  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;padding-bottom:16px;border-bottom:1px solid var(--border)}
+  h1{font-size:1.5rem;font-weight:600}h2{font-size:1.1rem;font-weight:600;margin-bottom:12px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:20px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+  .btn{padding:10px 18px;border:none;border-radius:4px;font-size:.9rem;font-weight:500;cursor:pointer;transition:background .15s}
+  .btn-primary{background:var(--pri);color:#fff}.btn-primary:hover{background:var(--pri-hover)}
+  .btn-secondary{background:#fff;color:var(--text);border:1px solid var(--border)}.btn-secondary:hover{background:#f5f5f5}
+  .btn-danger{background:var(--err);color:#fff}.btn-danger:hover{background:#c62828}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .badge{display:inline-block;padding:4px 10px;border-radius:12px;font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+  .badge-admin{background:#e8eaf6;color:#1a237e}.badge-manager{background:#e3f2fd;color:#0d47a1}.badge-member{background:#f3e5f5;color:#4a148c}
+  .badge-ok{background:#e8f5e9;color:#1b5e20}.badge-denied{background:#ffebee;color:#b71c1c}
+  .form-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+  label{font-weight:500;min-width:100px;color:var(--muted)}input[type=text],input[type=password]{flex:1;min-width:220px;padding:10px 12px;border:1px solid var(--border);border-radius:4px;font:inherit}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+  .resource-card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:16px;transition:border-color .15s,box-shadow .15s}
+  .resource-card:hover{border-color:var(--pri);box-shadow:0 2px 8px rgba(25,118,210,.1)}
+  .resource-card.allowed{border-left:4px solid var(--ok)}.resource-card.denied{border-left:4px solid var(--err)}
+  .resource-name{font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+  .resource-desc{font-size:.85rem;color:var(--muted);margin-bottom:12px}
+  .perm-list{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;font-size:.75rem}
+  .perm-tag{background:#f5f5f5;border:1px solid var(--border);padding:3px 8px;border-radius:12px}
+  .perm-tag.have{background:#e8f5e9;border-color:#c8e6c9;color:#2e7d32}
+  .perm-tag.missing{background:#ffebee;border-color:#ffcdd2;color:#c62828}
+  .action-row{display:flex;gap:8px}
+  .user-info{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  .user-avatar{width:48px;height:48px;border-radius:50%;background:var(--pri);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:1.2rem}
+  .user-details h3{font-size:1rem;font-weight:600}.user-details p{font-size:.85rem;color:var(--muted)}
+  .hidden{display:none !important}
+  .flash{padding:12px 16px;border-radius:4px;margin-bottom:16px;font-size:.9rem}
+  .flash-ok{background:#e8f5e9;color:#1b5e20;border:1px solid #c8e6c9}
+  .flash-err{background:#ffebee;color:#b71c1c;border:1px solid #ffcdd2}
+  footer{margin-top:32px;padding-top:16px;border-top:1px solid var(--border);color:var(--muted);font-size:.8rem;text-align:center}
+  .admin-note{font-size:.8rem;color:var(--muted);margin-bottom:12px}
+  .admin-table{width:100%;border-collapse:collapse;font-size:.9rem}
+  .admin-table th{text-align:left;padding:8px;border-bottom:2px solid var(--border);font-size:.8rem;text-transform:uppercase;color:var(--muted)}
+  .admin-table td{padding:10px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+  .admin-table small{color:var(--muted)}
+  .role-check{margin-right:12px;font-weight:400;white-space:nowrap;cursor:pointer}
+  .role-check input{margin-right:4px}
+  .role-block{border:1px solid var(--border);border-radius:6px;padding:12px;margin-bottom:10px}
+  .role-title{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+  .perm-checks{display:flex;flex-wrap:wrap;gap:8px 16px}
+  .perm-checks label{font-weight:400;font-size:.85rem;white-space:nowrap;cursor:pointer;min-width:auto}
+  .perm-checks input{margin-right:4px}
+</style></head>
+<body>
+<div class="container">
+  <header>
+    <h1>RBAC Dashboard</h1>
+    <div id="headerUser" class="hidden" style="display:flex;align-items:center;gap:12px">
+      <span id="headerRole" class="badge"></span>
+      <button id="btnHeaderLogout" class="btn btn-secondary">Logout</button>
+    </div>
+  </header>
+
+  <div id="flash" class="hidden"></div>
+
+  <!-- LOGIN CARD -->
+  <section id="loginSection" class="card">
+    <h2>Sign In</h2>
+    <div class="form-row"><label>Email</label><input type="email" id="email" value="admin@rbac-simple.local" placeholder="admin@rbac-simple.local"></div>
+    <div class="form-row"><label>Password</label><input type="password" id="password" value="admin123" placeholder="••••••••"></div>
+    <div class="form-row"><button id="btnLogin" class="btn btn-primary">Sign In</button></div>
+    <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">
+      <p style="font-size:.8rem;color:var(--muted);margin-bottom:8px">Quick demo login (password: <code>admin123</code>):</p>
+      <div class="action-row" style="flex-wrap:wrap">
+        <button class="btn btn-secondary demo-login" data-email="admin@rbac-simple.local">👑 Admin</button>
+        <button class="btn btn-secondary demo-login" data-email="manager@rbac-simple.local">📋 Manager</button>
+        <button class="btn btn-secondary demo-login" data-email="member@rbac-simple.local">👤 Member</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- DASHBOARD (hidden until login) -->
+  <section id="dashboardSection" class="hidden">
+    <div class="card">
+      <div class="user-info">
+        <div id="userAvatar" class="user-avatar"></div>
+        <div class="user-details">
+          <h3 id="userName"></h3>
+          <p id="userEmail"></p>
+        </div>
+        <span id="userRoleBadge" class="badge"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Your Permissions</h2>
+      <div id="permList" class="perm-list"></div>
+    </div>
+
+    <div class="card">
+      <h2>Resource Access</h2>
+      <p style="color:var(--muted);margin-bottom:12px;font-size:.9rem">Click a resource to test access. Green = allowed, Red = denied.</p>
+      <div id="resourceGrid" class="grid"></div>
+    </div>
+
+    <!-- ADMIN ACCESS CONTROL (only visible with user:manage / role:manage) -->
+    <section id="adminSection" class="hidden">
+      <div class="card">
+        <h2>Access Control — Users</h2>
+        <p class="admin-note">Assign roles to users. Changes apply after that user logs out and logs in again.</p>
+        <table class="admin-table">
+          <thead><tr><th>User</th><th>Roles</th><th></th></tr></thead>
+          <tbody id="adminUsersBody"></tbody>
+        </table>
+      </div>
+
+      <div id="rolesCard" class="card">
+        <h2>Access Control — Roles</h2>
+        <p class="admin-note">Toggle which permissions each role grants. Changes apply after affected users re-login.</p>
+        <div id="adminRolesBody"></div>
+      </div>
+    </section>
+  </section>
+
+  <footer>RBAC Simple — Role-Based Access Control Demo</footer>
+</div>
+
+<script>
+const BASE = '';
+const RESOURCES = [
+  { key: 'order:view', name: 'View Orders', desc: 'Read order list and details', perm: 'order:view' },
+  { key: 'order:create', name: 'Create Orders', desc: 'Place new orders', perm: 'order:create' },
+  { key: 'order:edit', name: 'Edit Orders', desc: 'Modify existing orders', perm: 'order:edit' },
+  { key: 'order:delete', name: 'Delete Orders', desc: 'Remove orders permanently', perm: 'order:delete' },
+  { key: 'order:view:own', name: 'View Own Orders', desc: 'See only your assigned orders', perm: 'order:view:own' },
+  { key: 'user:manage', name: 'Manage Users', desc: 'Create, edit, deactivate users', perm: 'user:manage' },
+  { key: 'role:manage', name: 'Manage Roles', desc: 'Create and assign roles', perm: 'role:manage' },
+  { key: 'permission:manage', name: 'Manage Permissions', desc: 'Define permission keys', perm: 'permission:manage' },
+  { key: 'report:export', name: 'Export Reports', desc: 'Download PDF/Excel reports', perm: 'report:export' },
+];
+
+let currentToken = localStorage.getItem('rbac_token') || '';
+let currentUser = null;
+let currentPerms = [];
+
+function showFlash(msg, ok) {
+  const el = document.getElementById('flash');
+  el.textContent = msg;
+  el.className = 'flash ' + (ok ? 'flash-ok' : 'flash-err');
+  el.classList.remove('hidden');
+  setTimeout(() => el.classList.add('hidden'), 4000);
+}
+function setTokenUI(token) {
+  currentToken = token;
+  if (token) localStorage.setItem('rbac_token', token);
+  else localStorage.removeItem('rbac_token');
+}
+function getAuthHeaders() {
+  const h = new Headers({ 'Accept': 'application/json', 'Content-Type': 'application/json' });
+  if (currentToken) h.set('Authorization', 'Bearer ' + currentToken);
+  return h;
+}
+async function api(path, opts = {}) {
+  const res = await fetch(BASE + path, { ...opts, headers: getAuthHeaders(), credentials: 'include' });
+  const text = await res.text();
+  let json; try { json = JSON.parse(text); } catch { json = { raw: text }; }
+  return { ok: res.ok, status: res.status, data: json };
+}
+function renderPermTags(perms) {
+  const allPerms = RESOURCES.map(r => r.perm);
+  return allPerms.map(p => {
+    const has = perms.includes(p);
+    const cls = has ? 'have' : 'missing';
+    const mark = has ? ' \u2713' : ' \u2717';
+    return '<span class="perm-tag ' + cls + '">' + p + mark + '</span>';
+  }).join('');
+}
+function renderResources(perms) {
+  return RESOURCES.map(r => {
+    const has = perms.includes(r.perm);
+    const cardClass = has ? 'resource-card allowed' : 'resource-card denied';
+    const badgeClass = has ? 'badge badge-ok' : 'badge badge-denied';
+    const badgeText = has ? 'Allowed' : 'Denied';
+    const disabled = has ? '' : 'disabled';
+    return '<div class="' + cardClass + '" data-perm="' + r.perm + '">' +
+      '<div class="resource-name">' + r.name + ' <span class="' + badgeClass + '">' + badgeText + '</span></div>' +
+      '<div class="resource-desc">' + r.desc + '</div>' +
+      '<div class="action-row">' +
+      '<button class="btn btn-primary btnTest" data-perm="' + r.perm + '" ' + disabled + '>Test Access</button>' +
+      '</div></div>';
+  }).join('');
+}
+function showLogin() {
+  document.getElementById('loginSection').classList.remove('hidden');
+  document.getElementById('dashboardSection').classList.add('hidden');
+  document.getElementById('headerUser').classList.add('hidden');
+}
+function showDashboard(user, perms) {
+  currentUser = user; currentPerms = perms;
+  document.getElementById('loginSection').classList.add('hidden');
+  document.getElementById('dashboardSection').classList.remove('hidden');
+  document.getElementById('headerUser').classList.remove('hidden');
+
+  document.getElementById('userAvatar').textContent = user.name?.charAt(0).toUpperCase() || 'U';
+  document.getElementById('userName').textContent = user.name;
+  document.getElementById('userEmail').textContent = user.email;
+  const roleName = user.roleHint === 1 ? 'Admin' : user.roleHint === 2 ? 'Manager' : 'Member';
+  document.getElementById('userRoleBadge').textContent = roleName;
+  document.getElementById('userRoleBadge').className = 'badge badge-' + roleName.toLowerCase();
+  document.getElementById('headerRole').textContent = roleName;
+  document.getElementById('headerRole').className = 'badge badge-' + roleName.toLowerCase();
+
+  document.getElementById('permList').innerHTML = renderPermTags(perms);
+  document.getElementById('resourceGrid').innerHTML = renderResources(perms);
+
+  document.querySelectorAll('.btnTest').forEach(btn => {
+    btn.onclick = async () => {
+      const perm = btn.dataset.perm;
+      btn.disabled = true; btn.textContent = 'Testing...';
+      const { ok, data } = await api('/auth/me/permissions');
+      showFlash(ok ? 'Access granted: ' + perm : 'Access denied: ' + perm, ok);
+      btn.disabled = false; btn.textContent = 'Test Access';
+    };
+  });
+
+  loadAdmin();
+}
+
+// --- Admin Access Control panel ---
+let adminRoles = [];
+let adminPerms = [];
+
+async function loadAdmin() {
+  const canUsers = currentPerms.includes('user:manage');
+  const canRoles = currentPerms.includes('role:manage');
+  const section = document.getElementById('adminSection');
+
+  if (!canUsers && !canRoles) {
+    section.classList.add('hidden');
+    return;
+  }
+  section.classList.remove('hidden');
+  document.getElementById('rolesCard').classList.toggle('hidden', !canRoles);
+
+  if (canRoles) {
+    const r = await api('/admin/roles');
+    if (r.ok) {
+      adminRoles = r.data.data.roles;
+      adminPerms = r.data.data.permissions;
+      renderAdminRoles();
+    }
+  }
+  if (canUsers) {
+    const u = await api('/admin/users');
+    if (u.ok) renderAdminUsers(u.data.data.users);
+  }
+}
+
+function renderAdminUsers(users) {
+  const body = document.getElementById('adminUsersBody');
+  body.innerHTML = users.map(u =>
+    '<tr>' +
+      '<td>' + u.name + '<br><small>' + u.email + '</small></td>' +
+      '<td>' + adminRoles.map(r =>
+        '<label class="role-check"><input type="checkbox" data-uid="' + u.id + '" data-rid="' + r.id + '"' + (u.roleIds.includes(r.id) ? ' checked' : '') + '> ' + r.name + '</label>'
+      ).join('') + '</td>' +
+      '<td><button class="btn btn-primary btnSaveUser" data-uid="' + u.id + '">Save</button></td>' +
+    '</tr>'
+  ).join('');
+
+  document.querySelectorAll('.btnSaveUser').forEach(btn => {
+    btn.onclick = async () => {
+      const uid = Number(btn.dataset.uid);
+      const roleIds = [...document.querySelectorAll('input[data-uid="' + uid + '"]:checked')].map(cb => Number(cb.dataset.rid));
+      if (roleIds.length === 0) return showFlash('Pick at least one role', false);
+      btn.disabled = true; btn.textContent = 'Saving...';
+      const { ok, data } = await api('/admin/users/' + uid + '/roles', { method: 'PATCH', body: JSON.stringify({ roleIds }) });
+      showFlash(ok ? 'Roles updated for user #' + uid + ' (applies after re-login)' : (data.error?.message || 'Update failed'), ok);
+      btn.disabled = false; btn.textContent = 'Save';
+    };
+  });
+}
+
+function renderAdminRoles() {
+  const body = document.getElementById('adminRolesBody');
+  body.innerHTML = adminRoles.map(role =>
+    '<div class="role-block">' +
+      '<div class="role-title"><strong>' + role.name + '</strong>' +
+        '<button class="btn btn-primary btnSaveRole" data-rid="' + role.id + '">Save</button></div>' +
+      '<div class="perm-checks">' + adminPerms.map(p =>
+        '<label><input type="checkbox" data-role-id="' + role.id + '" data-pid="' + p.id + '"' + (role.permissionIds.includes(p.id) ? ' checked' : '') + '> ' + p.key + '</label>'
+      ).join('') + '</div>' +
+    '</div>'
+  ).join('');
+
+  document.querySelectorAll('.btnSaveRole').forEach(btn => {
+    btn.onclick = async () => {
+      const rid = Number(btn.dataset.rid);
+      const permissionIds = [...document.querySelectorAll('input[data-role-id="' + rid + '"]:checked')].map(cb => Number(cb.dataset.pid));
+      btn.disabled = true; btn.textContent = 'Saving...';
+      const { ok, data } = await api('/admin/roles/' + rid, { method: 'PATCH', body: JSON.stringify({ permissionIds }) });
+      showFlash(ok ? 'Permissions updated for role #' + rid + ' (applies after re-login)' : (data.error?.message || 'Update failed'), ok);
+      btn.disabled = false; btn.textContent = 'Save';
+      if (ok) loadAdmin();
+    };
+  });
+}
+
+// Login
+document.getElementById('btnLogin').onclick = async () => {
+  const btn = document.getElementById('btnLogin');
+  const email = document.getElementById('email').value.trim();
+  const password = document.getElementById('password').value;
+  if (!email || !password) return showFlash('Enter email and password', false);
+  btn.disabled = true; btn.textContent = 'Signing in...';
+  const { ok, data } = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+  if (ok && data.data?.accessToken) {
+    setTokenUI(data.data.accessToken);
+    showDashboard(data.data, data.data.permissions);
+    showFlash('Welcome, ' + data.data.name, true);
+  } else {
+    showFlash(data.error?.message || 'Login failed', false);
+  }
+  btn.disabled = false; btn.textContent = 'Sign In';
+}
+
+// Quick demo login buttons
+document.querySelectorAll('.demo-login').forEach(btn => {
+  btn.onclick = async () => {
+    const email = btn.dataset.email;
+    btn.disabled = true; btn.textContent = 'Signing in...';
+    const { ok, data } = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password: 'admin123' }) });
+    if (ok && data.data?.accessToken) {
+      setTokenUI(data.data.accessToken);
+      showDashboard(data.data, data.data.permissions);
+      showFlash('Welcome, ' + data.data.name, true);
+    } else {
+      showFlash(data.error?.message || 'Login failed', false);
+    }
+    btn.disabled = false;
+    btn.textContent = email.startsWith('admin') ? '👑 Admin' : email.startsWith('manager') ? '📋 Manager' : '👤 Member';
+  };
+});
+
+// Logout
+function doLogout() {
+  setTokenUI('');
+  currentUser = null; currentPerms = [];
+  showLogin();
+  showFlash('Logged out', true);
+}
+document.getElementById('btnHeaderLogout').onclick = () => {
+  api('/auth/logout', { method: 'POST' }).finally(doLogout);
+};
+
+// Init: restore session if token exists
+if (currentToken) {
+  api('/auth/me').then(({ ok, data }) => {
+    if (ok && data.data) showDashboard(data.data, data.data.permissions);
+    else { setTokenUI(''); showLogin(); }
+  }).catch(() => { setTokenUI(''); showLogin(); });
+} else {
+  showLogin();
+}
+</script>
+</body></html>

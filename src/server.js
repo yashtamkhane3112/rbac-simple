@@ -14,17 +14,34 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
 dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Security middleware
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: process.env.NODE_ENV === 'production'
+    ? undefined
+    : {
+        directives: {
+          ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+          'script-src': ["'self'", "'unsafe-inline'"],
+        },
+      },
+}));
 app.use(cors({ origin: 'http://localhost:3000', credentials: true }));
 app.use(express.json({ limit: '10kb' }));
 app.use(cookieParser());
+
+// Serve static UI from public/
+app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // In-memory user store (replace with DB in production)
 const users = [];
@@ -124,7 +141,7 @@ app.post('/auth/login', async (req, res) => {
   
   // Generate access token (15min TTL)
   const accessToken = jwt.sign(
-    { sub: user.id, email: user.email, roleHint: user.roleIds[0] },
+    { sub: user.id, email: user.email, roleIds: user.roleIds, roleHint: user.roleIds[0] },
     process.env.JWT_ACCESS_TOKEN_SECRET,
     { expiresIn: '15m' }
   );
@@ -149,6 +166,7 @@ app.post('/auth/login', async (req, res) => {
   return res.json({
     success: true,
     data: {
+      accessToken,
       id: user.id,
       email: user.email,
       name: user.name,
@@ -171,9 +189,10 @@ app.post('/auth/refresh', (req, res) => {
       return res.status(403).json({ success: false, error: { code: 'REFRESH_TOKEN_INVALID', message: 'Invalid refresh token' } });
     }
     
-    // Generate new access token
+    // Generate new access token (req.user is not set on this route; look up the user)
+    const dbUser = users.find(u => u.id === user.sub);
     const newAccessToken = jwt.sign(
-      { sub: user.sub, email: user.email, roleHint: req.user.roleHint },
+      { sub: user.sub, email: user.email, roleIds: dbUser?.roleIds || [], roleHint: dbUser?.roleIds?.[0] },
       process.env.JWT_ACCESS_TOKEN_SECRET,
       { expiresIn: '15m' }
     );
@@ -240,6 +259,67 @@ app.get('/auth/me/permissions', authenticateToken, (req, res) => {
   });
 });
 
+// --- Admin Access-Management Routes (runtime manipulation) ---
+
+// List users (requires user:manage)
+app.get('/admin/users', authenticateToken, requirePermission('user:manage'), (req, res) => {
+  const list = users.map(u => ({ id: u.id, email: u.email, name: u.name, roleIds: u.roleIds }));
+  return res.json({ success: true, data: { users: list } });
+});
+
+// Update a user's roles (requires user:manage)
+app.patch('/admin/users/:id/roles', authenticateToken, requirePermission('user:manage'), (req, res) => {
+  const id = Number(req.params.id);
+  const { roleIds } = req.body;
+  if (!Array.isArray(roleIds) || roleIds.length === 0) {
+    return res.status(400).json({ success: false, error: { code: 'INVALID_ROLE_IDS', message: 'roleIds must be a non-empty array' } });
+  }
+  if (!roleIds.every(rid => roles.some(r => r.id === rid))) {
+    return res.status(400).json({ success: false, error: { code: 'UNKNOWN_ROLE', message: 'One or more roleIds do not exist' } });
+  }
+  const user = users.find(u => u.id === id);
+  if (!user) {
+    return res.status(404).json({ success: false, error: { code: 'USER_NOT_FOUND', message: 'User not found' } });
+  }
+  user.roleIds = [...new Set(roleIds)];
+  return res.json({
+    success: true,
+    data: {
+      user: { id: user.id, email: user.email, name: user.name, roleIds: user.roleIds },
+      note: 'The affected user must log out and log in again for changes to apply.'
+    }
+  });
+});
+
+// List roles + permission catalog (requires role:manage)
+app.get('/admin/roles', authenticateToken, requirePermission('role:manage'), (req, res) => {
+  return res.json({ success: true, data: { roles, permissions } });
+});
+
+// Update a role's permissions (requires role:manage)
+app.patch('/admin/roles/:id', authenticateToken, requirePermission('role:manage'), (req, res) => {
+  const id = Number(req.params.id);
+  const { permissionIds } = req.body;
+  if (!Array.isArray(permissionIds)) {
+    return res.status(400).json({ success: false, error: { code: 'INVALID_PERMISSION_IDS', message: 'permissionIds must be an array' } });
+  }
+  if (!permissionIds.every(pid => permissions.some(p => p.id === pid))) {
+    return res.status(400).json({ success: false, error: { code: 'UNKNOWN_PERMISSION', message: 'One or more permissionIds do not exist' } });
+  }
+  const role = roles.find(r => r.id === id);
+  if (!role) {
+    return res.status(404).json({ success: false, error: { code: 'ROLE_NOT_FOUND', message: 'Role not found' } });
+  }
+  role.permissionIds = [...new Set(permissionIds)];
+  return res.json({
+    success: true,
+    data: {
+      role,
+      note: 'Affected users must log out and log in again for changes to apply.'
+    }
+  });
+});
+
 // --- Sample RBAC Routes (full implementation per prompt would be larger) ---
 
 // Health check
@@ -247,22 +327,10 @@ app.get('/health', (req, res) => {
   return res.json({ success: true, data: { status: 'ok', uptime: process.uptime() } });
 });
 
-// Root — simple info page (browser-friendly, JSON for API clients)
+// Root — serve index.html
 app.get('/', (req, res) => {
   if (req.accepts('html')) {
-    return res.type('html').send(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>RBAC Simple</title>
-<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 16px;line-height:1.5}code{background:#f3f4f6;padding:2px 6px;border-radius:4px}li{margin:4px 0}</style></head>
-<body><h1>RBAC Simple Project</h1><p>Server is running. This is an API server — use the endpoints below.</p>
-<ul>
-<li><code>GET /health</code> — health check</li>
-<li><code>POST /auth/login</code> — login {email, password}</li>
-<li><code>POST /auth/refresh</code> — refresh token</li>
-<li><code>POST /auth/logout</code> — logout</li>
-<li><code>GET /auth/me</code> — current user (Bearer token)</li>
-<li><code>GET /auth/me/permissions</code> — effective permissions</li>
-</ul>
-<p>Demo login: <code>admin@rbac-simple.local</code> / <code>admin123</code></p></body></html>`);
+    return res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
   }
   return res.json({ success: true, data: { name: 'rbac-simple', status: 'ok', endpoints: ['GET /health','POST /auth/login','POST /auth/refresh','POST /auth/logout','GET /auth/me','GET /auth/me/permissions'] } });
 });
@@ -274,17 +342,19 @@ app.listen(PORT, () => {
   console.log(`📚 RBAC prompt: docs/rbac-system-prompt.md`);
   console.log(`🔑 Default demo: login with admin credentials seeded below`);
   
-  // Seed default admin user on startup (password: 'admin123')
+  // Seed demo users on startup (all password: 'admin123')
   if (users.length === 0) {
-    const hash = bcrypt.hashSync('admin123', Number(process.env.BCRYPT_SALT_ROUNDS || 12));
-    users.push({
-      id: 1,
-      email: 'admin@rbac-simple.local',
-      name: 'Admin User',
-      passwordHash: hash,
-      roleIds: [1] // admin role
-    });
-    console.log('🌱 Default admin user seeded (email: admin@rbac-simple.local, password: admin123)');
+    const salt = Number(process.env.BCRYPT_SALT_ROUNDS || 12);
+    const hash = bcrypt.hashSync('admin123', salt);
+    users.push(
+      { id: 1, email: 'admin@rbac-simple.local', name: 'Admin User', passwordHash: hash, roleIds: [1] },
+      { id: 2, email: 'manager@rbac-simple.local', name: 'Manager User', passwordHash: hash, roleIds: [2] },
+      { id: 3, email: 'member@rbac-simple.local', name: 'Member User', passwordHash: hash, roleIds: [3] }
+    );
+    console.log('🌱 Demo users seeded (password: admin123 for all):');
+    console.log('   admin@rbac-simple.local   → admin   (9 permissions)');
+    console.log('   manager@rbac-simple.local → manager (3 permissions)');
+    console.log('   member@rbac-simple.local  → member  (2 permissions)');
   }
   
   server = app;
